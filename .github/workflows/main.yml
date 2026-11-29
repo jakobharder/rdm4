@@ -54,16 +54,27 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
       - name: get glTF Validator (Linux)
         if: runner.os == 'Linux'
-        run: curl -L https://github.com/KhronosGroup/glTF-Validator/releases/download/2.0.0-dev.3.10/gltf_validator-2.0.0-dev.3.10-linux64.tar.xz | tar xvfJ -
+        run: |
+          mkdir -p .ci-tools/gltf-validator
+          curl -fL https://github.com/KhronosGroup/glTF-Validator/releases/download/2.0.0-dev.3.10/gltf_validator-2.0.0-dev.3.10-linux64.tar.xz | tar -xJf - -C .ci-tools/gltf-validator
+          echo "$PWD/.ci-tools/gltf-validator" >> "$GITHUB_PATH"
       - name: get glTF Validator (macOS)
         if: runner.os == 'macOS'
-        run: curl -fL https://github.com/KhronosGroup/glTF-Validator/releases/download/2.0.0-dev.3.10/gltf_validator-2.0.0-dev.3.10-macos64.tar.xz | tar xvfJ -
+        run: |
+          mkdir -p .ci-tools/gltf-validator
+          curl -fL https://github.com/KhronosGroup/glTF-Validator/releases/download/2.0.0-dev.3.10/gltf_validator-2.0.0-dev.3.10-macos64.tar.xz | tar -xJf - -C .ci-tools/gltf-validator
+          echo "$PWD/.ci-tools/gltf-validator" >> "$GITHUB_PATH"
       - name: get glTF Validator (Windows)
         if: runner.os == 'Windows'
         shell: cmd
-        run: curl -L https://github.com/KhronosGroup/glTF-Validator/releases/download/2.0.0-dev.3.10/gltf_validator-2.0.0-dev.3.10-win64.zip > vali.zip && tar xvfJ vali.zip
+        run: |
+          mkdir .ci-tools\gltf-validator
+          curl.exe -fL https://github.com/KhronosGroup/glTF-Validator/releases/download/2.0.0-dev.3.10/gltf_validator-2.0.0-dev.3.10-win64.zip -o .ci-tools\validator.zip
+          tar -xf .ci-tools\validator.zip -C .ci-tools\gltf-validator
+          echo %cd%\.ci-tools\gltf-validator>>%GITHUB_PATH%
       - name: get texconv (Windows)
         if: runner.os == 'Windows'
         shell: powershell
@@ -85,11 +96,19 @@ jobs:
           PACKAGE: ${{ matrix.asset_name }}
         run: |
           python3 - <<'PYCODE'
-          import os, shutil, pathlib
+          import os, shutil, pathlib, subprocess, hashlib, json
           destination = pathlib.Path('dist') / os.environ['PACKAGE']
           destination.mkdir(parents=True, exist_ok=True)
-          for source in [pathlib.Path('target/release') / os.environ['BINARY'], pathlib.Path('LICENSE'), pathlib.Path('README.md')]:
-              shutil.copy2(source, destination / source.name)
+          source = pathlib.Path('target/release') / os.environ['BINARY']
+          shutil.copy2(source, destination / source.name)
+          for name in ['LICENSE', 'README.md']:
+              (destination / name).write_bytes(subprocess.check_output(['git', 'show', 'HEAD:' + name]))
+          (destination / 'build.json').write_text(json.dumps({
+              'revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+              'version': subprocess.check_output([str(source.resolve()), '--version'], text=True).strip(),
+              'toolchain': subprocess.check_output(['rustc', '--version'], text=True).strip(),
+              'binary_sha256': hashlib.sha256(source.read_bytes()).hexdigest()
+          }, indent=2) + '\n')
           PYCODE
       - uses: actions/upload-artifact@v7
         with:

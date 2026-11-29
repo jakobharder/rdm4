@@ -20,3 +20,5 @@ result-*
 
 # Local native packages
 /dist/
+
+/.ci-tools/
