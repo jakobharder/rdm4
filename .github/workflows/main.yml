@@ -124,6 +124,7 @@ jobs:
           sudo apt-get -qq install libarchive-tools
           mkdir package
           ls -lah
+          chmod +x rdm4-linux-x64/rdm4-bin rdm4-macos-arm64/rdm4-bin
           bsdtar -caf ./package/rdm4-windows-x64.zip rdm4-windows-x64
           bsdtar -caf ./package/rdm4-linux-x64.zip rdm4-linux-x64
           bsdtar -caf ./package/rdm4-macos-arm64.zip rdm4-macos-arm64

@@ -338,173 +338,6 @@ impl DataAndPointedToSize for AnnoU16 {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use binrw::{BinReaderExt, BinWriterExt};
-    use std::fs;
-
-    #[test]
-    fn reads_68_byte_metadata_without_consuming_the_next_block() {
-        for (source, endian) in [
-            (
-                include_bytes!("../rdm/n_nature_small_stone_02_lod0.rdm").as_slice(),
-                binrw::Endian::Big,
-            ),
-            (
-                include_bytes!("../rdm/fishery_others_lod2.rdm").as_slice(),
-                binrw::Endian::Little,
-            ),
-        ] {
-            let mut bytes = source.to_vec();
-            let word = |offset| match endian {
-                binrw::Endian::Big => {
-                    u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap())
-                }
-                _ => u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()),
-            };
-            let meta = word(word(16) as usize + 4) as usize;
-            let encode = |value: u32| match endian {
-                binrw::Endian::Big => value.to_be_bytes(),
-                _ => value.to_le_bytes(),
-            };
-            bytes[meta - 4..meta].copy_from_slice(&encode(68));
-            for i in 0..4 {
-                bytes[meta + 52 + i * 4..meta + 56 + i * 4].copy_from_slice(&encode(i as u32 + 1));
-            }
-            let mut reader = std::io::Cursor::new(bytes);
-            reader.set_position(meta as u64);
-            let value: Meta = reader.read_type(endian).unwrap();
-            assert_eq!(reader.position(), meta as u64 + 68);
-            assert_eq!(value._unknown_words, [1, 2, 3, 4, 0, 0, 0, 0, 0, 0]);
-        }
-    }
-
-    #[test]
-    fn converts_be_68_byte_metadata_to_le_92_byte_metadata() {
-        use crate::vertex::{N3f, N4b, VertexFormat2};
-        let model = crate::RdModell::from("rdm/n_nature_small_stone_02_lod0.rdm");
-        let source = model.rdmf.as_ref().unwrap();
-        assert!(source.big_endian);
-        assert_eq!(source.header1.meta.info.part_size, 68);
-        // The packed normal must be decoded as a BE word, not four unchanged bytes.
-        let normal = model.vertex.iter::<N4b, N3f>(0).unwrap().next().unwrap();
-        for (actual, expected) in normal
-            .data
-            .into_iter()
-            .zip([0.90588236, 0.42745098, 0.03529412])
-        {
-            assert!((actual - expected).abs() < 0.000001);
-        }
-        let bounds = model.vertex.calculate_bounds();
-        let writer = RdWriter2::new(model);
-        let mut output = std::io::Cursor::new(Vec::new());
-        output.write_le(&writer.inner).unwrap();
-        output.set_position(0);
-        let result: RdmFile<RdmKindMesh> = output.read_le().unwrap();
-        assert!(!result.big_endian);
-        assert_eq!(result.header1.meta.info.part_size, 92);
-        assert_eq!(result.header1.meta._unknown_words, [0; 10]);
-        assert_eq!(
-            VertexFormat2::read_format_via_data(&result).calculate_bounds(),
-            bounds
-        );
-    }
-
-    #[test]
-    fn writes_bounds_from_quantized_vertices_instead_of_source_bounds() {
-        let model = crate::RdModell::from("rdm/park_props_system_3x3_04_decal_detail04_lod0.rdm");
-        let stored = model.rdmf.as_ref().unwrap().header1.meta.bounds();
-        let calculated = model.vertex.calculate_bounds();
-        assert_eq!(model.vertex.identifiers[0].storage_type, StorageType::F16);
-        assert_ne!(stored, calculated);
-        let round = |value| half::f16::from_f32(value).to_f32();
-        assert_eq!((stored.0.map(round), stored.1.map(round)), calculated);
-        assert_eq!(
-            RdWriter2::new(model).inner.header1.meta.bounds(),
-            calculated
-        );
-    }
-
-    #[test]
-    fn preserves_f32_position_bounds_when_writing_rdm() {
-        let model = crate::RdModell::from("rdm/eden_line_flagpole_variation_cloth_lod0.rdm");
-        let position = &model.vertex.identifiers[0];
-        assert_eq!(position.to_string(), "P3f");
-        let calculated = model.vertex.calculate_bounds();
-        assert_eq!(
-            calculated.0.map(f32::to_bits),
-            [0x3c70ef5c, 0x3d073c7a, 0xbe9ba652]
-        );
-        assert_eq!(
-            calculated.1.map(f32::to_bits),
-            [0x3cf1c51e, 0x3fc6c946, 0x3e9ba652]
-        );
-        assert_eq!(
-            model.rdmf.as_ref().unwrap().header1.meta.bounds(),
-            calculated
-        );
-        assert_eq!(
-            RdWriter2::new(model).inner.header1.meta.bounds(),
-            calculated
-        );
-    }
-
-    #[test]
-    fn calculates_bounds_matching_existing_mesh_metadata() {
-        for data in [
-            include_bytes!("../rdm/fishery_others_lod2.rdm").as_slice(),
-            include_bytes!("../rdm/ark_waterfall2.rdm").as_slice(),
-        ] {
-            let rdm: RdmFile<RdmKindMesh> = std::io::Cursor::new(data).read_le().unwrap();
-            let vertices = crate::vertex::VertexFormat2::read_format_via_data(&rdm);
-            assert_eq!(rdm.header1.meta.bounds(), vertices.calculate_bounds());
-        }
-    }
-
-    #[test]
-    fn matches_serialized_record_sizes() {
-        assert_eq!(RdmBlobToMat::get_struct_byte_size(), 28);
-        assert_eq!(RdmBlobToJoint::get_struct_byte_size(), 32);
-
-        assert_eq!(Meta::get_struct_byte_size(), 92);
-        assert_eq!(ModelName::get_struct_byte_size(), 28);
-        assert_eq!(VertId::get_struct_byte_size(), 24);
-        assert_eq!(MeshInfo::get_struct_byte_size(), 28);
-
-        assert_eq!(RdmJoint::get_struct_byte_size(), 84);
-
-        assert_eq!(ExportInfo::get_struct_byte_size(), 72);
-
-        assert_eq!(AnnoU16::get_struct_byte_size(), 2);
-        assert_eq!(AnnoU8::get_struct_byte_size(), 1);
-    }
-
-    #[test]
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn preserves_mesh_bytes_when_read_and_written() {
-        let data = fs::read("rdm/fishery_others_cutout_lod0.rdm").unwrap();
-
-        let mut reader = std::io::Cursor::new(&data);
-
-        let rdm: RdmFile<RdmKindMesh> = reader.read_le().unwrap();
-
-        let mut dst = Vec::new();
-        let mut writer = std::io::Cursor::new(&mut dst);
-
-        writer
-            .write_type_args(&rdm, binrw::Endian::Little, ())
-            .unwrap();
-
-        let output_dir = tempfile::tempdir().unwrap();
-        let output_path = output_dir.path().join("rdm_out.rdm");
-        let mut file = fs::File::create(&output_path).unwrap();
-        std::io::Write::write_all(&mut file, &dst).unwrap();
-
-        assert_eq!(data, fs::read(output_path).unwrap())
-    }
-}
-
 pub struct RdWriter2 {
     inner: RdmFile<RdmKindMesh>,
 }
@@ -766,5 +599,172 @@ impl RdWriter2 {
         };
 
         RdWriter2 { inner: rdm }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use binrw::{BinReaderExt, BinWriterExt};
+    use std::fs;
+
+    #[test]
+    fn reads_68_byte_metadata_without_consuming_the_next_block() {
+        for (source, endian) in [
+            (
+                include_bytes!("../rdm/n_nature_small_stone_02_lod0.rdm").as_slice(),
+                binrw::Endian::Big,
+            ),
+            (
+                include_bytes!("../rdm/fishery_others_lod2.rdm").as_slice(),
+                binrw::Endian::Little,
+            ),
+        ] {
+            let mut bytes = source.to_vec();
+            let word = |offset| match endian {
+                binrw::Endian::Big => {
+                    u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap())
+                }
+                _ => u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()),
+            };
+            let meta = word(word(16) as usize + 4) as usize;
+            let encode = |value: u32| match endian {
+                binrw::Endian::Big => value.to_be_bytes(),
+                _ => value.to_le_bytes(),
+            };
+            bytes[meta - 4..meta].copy_from_slice(&encode(68));
+            for i in 0..4 {
+                bytes[meta + 52 + i * 4..meta + 56 + i * 4].copy_from_slice(&encode(i as u32 + 1));
+            }
+            let mut reader = std::io::Cursor::new(bytes);
+            reader.set_position(meta as u64);
+            let value: Meta = reader.read_type(endian).unwrap();
+            assert_eq!(reader.position(), meta as u64 + 68);
+            assert_eq!(value._unknown_words, [1, 2, 3, 4, 0, 0, 0, 0, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn converts_be_68_byte_metadata_to_le_92_byte_metadata() {
+        use crate::vertex::{N3f, N4b, VertexFormat2};
+        let model = crate::RdModell::from("rdm/n_nature_small_stone_02_lod0.rdm");
+        let source = model.rdmf.as_ref().unwrap();
+        assert!(source.big_endian);
+        assert_eq!(source.header1.meta.info.part_size, 68);
+        // The packed normal must be decoded as a BE word, not four unchanged bytes.
+        let normal = model.vertex.iter::<N4b, N3f>(0).unwrap().next().unwrap();
+        for (actual, expected) in normal
+            .data
+            .into_iter()
+            .zip([0.90588236, 0.42745098, 0.03529412])
+        {
+            assert!((actual - expected).abs() < 0.000001);
+        }
+        let bounds = model.vertex.calculate_bounds();
+        let writer = RdWriter2::new(model);
+        let mut output = std::io::Cursor::new(Vec::new());
+        output.write_le(&writer.inner).unwrap();
+        output.set_position(0);
+        let result: RdmFile<RdmKindMesh> = output.read_le().unwrap();
+        assert!(!result.big_endian);
+        assert_eq!(result.header1.meta.info.part_size, 92);
+        assert_eq!(result.header1.meta._unknown_words, [0; 10]);
+        assert_eq!(
+            VertexFormat2::read_format_via_data(&result).calculate_bounds(),
+            bounds
+        );
+    }
+
+    #[test]
+    fn writes_bounds_from_quantized_vertices_instead_of_source_bounds() {
+        let model = crate::RdModell::from("rdm/park_props_system_3x3_04_decal_detail04_lod0.rdm");
+        let stored = model.rdmf.as_ref().unwrap().header1.meta.bounds();
+        let calculated = model.vertex.calculate_bounds();
+        assert_eq!(model.vertex.identifiers[0].storage_type, StorageType::F16);
+        assert_ne!(stored, calculated);
+        let round = |value| half::f16::from_f32(value).to_f32();
+        assert_eq!((stored.0.map(round), stored.1.map(round)), calculated);
+        assert_eq!(
+            RdWriter2::new(model).inner.header1.meta.bounds(),
+            calculated
+        );
+    }
+
+    #[test]
+    fn preserves_f32_position_bounds_when_writing_rdm() {
+        let model = crate::RdModell::from("rdm/eden_line_flagpole_variation_cloth_lod0.rdm");
+        let position = &model.vertex.identifiers[0];
+        assert_eq!(position.to_string(), "P3f");
+        let calculated = model.vertex.calculate_bounds();
+        assert_eq!(
+            calculated.0.map(f32::to_bits),
+            [0x3c70ef5c, 0x3d073c7a, 0xbe9ba652]
+        );
+        assert_eq!(
+            calculated.1.map(f32::to_bits),
+            [0x3cf1c51e, 0x3fc6c946, 0x3e9ba652]
+        );
+        assert_eq!(
+            model.rdmf.as_ref().unwrap().header1.meta.bounds(),
+            calculated
+        );
+        assert_eq!(
+            RdWriter2::new(model).inner.header1.meta.bounds(),
+            calculated
+        );
+    }
+
+    #[test]
+    fn calculates_bounds_matching_existing_mesh_metadata() {
+        for data in [
+            include_bytes!("../rdm/fishery_others_lod2.rdm").as_slice(),
+            include_bytes!("../rdm/ark_waterfall2.rdm").as_slice(),
+        ] {
+            let rdm: RdmFile<RdmKindMesh> = std::io::Cursor::new(data).read_le().unwrap();
+            let vertices = crate::vertex::VertexFormat2::read_format_via_data(&rdm);
+            assert_eq!(rdm.header1.meta.bounds(), vertices.calculate_bounds());
+        }
+    }
+
+    #[test]
+    fn matches_serialized_record_sizes() {
+        assert_eq!(RdmBlobToMat::get_struct_byte_size(), 28);
+        assert_eq!(RdmBlobToJoint::get_struct_byte_size(), 32);
+
+        assert_eq!(Meta::get_struct_byte_size(), 92);
+        assert_eq!(ModelName::get_struct_byte_size(), 28);
+        assert_eq!(VertId::get_struct_byte_size(), 24);
+        assert_eq!(MeshInfo::get_struct_byte_size(), 28);
+
+        assert_eq!(RdmJoint::get_struct_byte_size(), 84);
+
+        assert_eq!(ExportInfo::get_struct_byte_size(), 72);
+
+        assert_eq!(AnnoU16::get_struct_byte_size(), 2);
+        assert_eq!(AnnoU8::get_struct_byte_size(), 1);
+    }
+
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn preserves_mesh_bytes_when_read_and_written() {
+        let data = fs::read("rdm/fishery_others_cutout_lod0.rdm").unwrap();
+
+        let mut reader = std::io::Cursor::new(&data);
+
+        let rdm: RdmFile<RdmKindMesh> = reader.read_le().unwrap();
+
+        let mut dst = Vec::new();
+        let mut writer = std::io::Cursor::new(&mut dst);
+
+        writer
+            .write_type_args(&rdm, binrw::Endian::Little, ())
+            .unwrap();
+
+        let output_dir = tempfile::tempdir().unwrap();
+        let output_path = output_dir.path().join("rdm_out.rdm");
+        let mut file = fs::File::create(&output_path).unwrap();
+        std::io::Write::write_all(&mut file, &dst).unwrap();
+
+        assert_eq!(data, fs::read(output_path).unwrap())
     }
 }

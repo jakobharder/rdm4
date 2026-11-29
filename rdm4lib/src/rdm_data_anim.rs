@@ -47,68 +47,6 @@ pub struct Frame {
     pub time: f32,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use binrw::{BinReaderExt, BinWriterExt};
-    use std::fs;
-
-    #[test]
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn preserves_animation_bytes_when_read_and_written() {
-        use crate::rdm_data_main::{RdmFile, RdmKindAnim};
-
-        let data = fs::read("rdm/basalt_crusher_others_work01.rdm").unwrap();
-        //let data = fs::read("rdm/basalt_crusher_others_idle01.rdm").unwrap();
-
-        let mut reader = std::io::Cursor::new(&data);
-        let rdm: RdmFile<RdmKindAnim> = reader.read_le().unwrap();
-
-        let mut dst = Vec::new();
-        let mut writer = std::io::Cursor::new(&mut dst);
-
-        writer
-            .write_type_args(&rdm, binrw::Endian::Little, ())
-            .unwrap();
-
-        let output_dir = tempfile::tempdir().unwrap();
-        let output_path = output_dir.path().join("anim_out.rdm");
-        let mut file = fs::File::create(&output_path).unwrap();
-        std::io::Write::write_all(&mut file, &dst).unwrap();
-        assert_eq!(data, fs::read(output_path).unwrap())
-    }
-
-    #[test]
-    fn preserves_sampling_rate_when_loading_and_writing_animation() {
-        for sampling_rate in [1, 30, 60, 78] {
-            let data = include_bytes!("../rdm/basalt_crusher_others_idle01.rdm");
-            let mut reader = std::io::Cursor::new(data);
-            let mut rdm: RdmFile<RdmKindAnim> = reader.read_le().unwrap();
-            rdm.header1.meta_anim.sampling_rate = sampling_rate;
-            let mut writer = std::io::Cursor::new(Vec::new());
-            writer.write_le(&rdm).unwrap();
-
-            let anim = RdAnim::new(writer.into_inner(), "idle".into());
-            assert_eq!(anim.sampling_rate, sampling_rate);
-            let output = RdAnimWriter2::new(anim);
-            let mut writer = std::io::Cursor::new(Vec::new());
-            writer.write_le(&output.export).unwrap();
-            writer.set_position(0);
-            let written: RdmFile<RdmKindAnim> = writer.read_le().unwrap();
-            assert_eq!(written.header1.meta_anim.sampling_rate, sampling_rate);
-        }
-    }
-
-    #[test]
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn writes_loaded_animation_without_errors() {
-        let anim = RdAnim::from("rdm/basalt_crusher_others_work01.rdm");
-        let rdaw = RdAnimWriter2::new(anim);
-        let output_dir = tempfile::tempdir().unwrap();
-        rdaw.write_anim_rdm(Some(output_dir.path().into()), false);
-    }
-}
-
 pub struct RdAnimWriter2 {
     name: String,
     export: RdmFile<RdmKindAnim>,
@@ -221,5 +159,67 @@ impl RdAnimWriter2 {
             name: anim_input.name,
             export: anim,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use binrw::{BinReaderExt, BinWriterExt};
+    use std::fs;
+
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn preserves_animation_bytes_when_read_and_written() {
+        use crate::rdm_data_main::{RdmFile, RdmKindAnim};
+
+        let data = fs::read("rdm/basalt_crusher_others_work01.rdm").unwrap();
+        //let data = fs::read("rdm/basalt_crusher_others_idle01.rdm").unwrap();
+
+        let mut reader = std::io::Cursor::new(&data);
+        let rdm: RdmFile<RdmKindAnim> = reader.read_le().unwrap();
+
+        let mut dst = Vec::new();
+        let mut writer = std::io::Cursor::new(&mut dst);
+
+        writer
+            .write_type_args(&rdm, binrw::Endian::Little, ())
+            .unwrap();
+
+        let output_dir = tempfile::tempdir().unwrap();
+        let output_path = output_dir.path().join("anim_out.rdm");
+        let mut file = fs::File::create(&output_path).unwrap();
+        std::io::Write::write_all(&mut file, &dst).unwrap();
+        assert_eq!(data, fs::read(output_path).unwrap())
+    }
+
+    #[test]
+    fn preserves_sampling_rate_when_loading_and_writing_animation() {
+        for sampling_rate in [1, 30, 60, 78] {
+            let data = include_bytes!("../rdm/basalt_crusher_others_idle01.rdm");
+            let mut reader = std::io::Cursor::new(data);
+            let mut rdm: RdmFile<RdmKindAnim> = reader.read_le().unwrap();
+            rdm.header1.meta_anim.sampling_rate = sampling_rate;
+            let mut writer = std::io::Cursor::new(Vec::new());
+            writer.write_le(&rdm).unwrap();
+
+            let anim = RdAnim::new(writer.into_inner(), "idle".into());
+            assert_eq!(anim.sampling_rate, sampling_rate);
+            let output = RdAnimWriter2::new(anim);
+            let mut writer = std::io::Cursor::new(Vec::new());
+            writer.write_le(&output.export).unwrap();
+            writer.set_position(0);
+            let written: RdmFile<RdmKindAnim> = writer.read_le().unwrap();
+            assert_eq!(written.header1.meta_anim.sampling_rate, sampling_rate);
+        }
+    }
+
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn writes_loaded_animation_without_errors() {
+        let anim = RdAnim::from("rdm/basalt_crusher_others_work01.rdm");
+        let rdaw = RdAnimWriter2::new(anim);
+        let output_dir = tempfile::tempdir().unwrap();
+        rdaw.write_anim_rdm(Some(output_dir.path().into()), false);
     }
 }

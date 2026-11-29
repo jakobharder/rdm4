@@ -335,8 +335,7 @@ mod tests {
         assert_eq!(rdm.vertex.len(), 5184);
 
         let jj = &rdm.joints.unwrap();
-        let mut anims =
-            gltf_reader::ImportedGltf::read_animation(&i_gltf, &jj, 6, 0.33333).unwrap();
+        let mut anims = gltf_reader::ImportedGltf::read_animation(&i_gltf, jj, 6, 0.33333).unwrap();
 
         assert_eq!(anims.len(), 1);
         let anim = anims.pop().unwrap();

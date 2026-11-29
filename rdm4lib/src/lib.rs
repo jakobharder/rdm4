@@ -252,14 +252,14 @@ mod tests_intern {
             let mut raw: RdmFile<RdmKindMesh> = std::io::Cursor::new(bytes).read_le().unwrap();
             let meta = &mut raw.header1.meta;
             // Build a BE fixture independently of the reader's normalization.
-            for vertex in meta.vertex.storage.items.chunks_exact_mut(24) {
-                for field in vertex[..8].chunks_exact_mut(2) {
+            for vertex in meta.vertex.storage.items.as_chunks_mut::<24>().0 {
+                for field in vertex[..8].as_chunks_mut::<2>().0 {
                     field.reverse();
                 }
-                for field in vertex[8..20].chunks_exact_mut(4) {
+                for field in vertex[8..20].as_chunks_mut::<4>().0 {
                     field.reverse();
                 }
-                for field in vertex[20..].chunks_exact_mut(2) {
+                for field in vertex[20..].as_chunks_mut::<2>().0 {
                     field.reverse();
                 }
             }
@@ -281,7 +281,7 @@ mod tests_intern {
             let mut output = output.into_inner();
             // The public writer deliberately continues to emit an LE preamble.
             output[3] = 0;
-            for word in output[4..20].chunks_exact_mut(4) {
+            for word in output[4..20].as_chunks_mut::<4>().0 {
                 word.reverse();
             }
             let actual = RdModell::new(output);
