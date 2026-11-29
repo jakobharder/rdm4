@@ -1025,3 +1025,44 @@ fn find_parent(mesh_node: usize, child_list: &[Option<Vec<usize>>]) -> Option<us
     }
     parent_idx
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rdm_data_main::RdWriter2;
+
+    #[test]
+    fn plant_export_preserves_two_distinct_vertex_color_channels() {
+        let source = ImportedGltf::try_from(Path::new("rdm/gltf/plant_colors.gltf")).unwrap();
+        let model = ImportedGltf::gltf_to_rdm(
+            &source,
+            TargetVertexFormat::P4h_N4b_G4b_B4b_T2h_C4b_C4b,
+            false,
+            false,
+            false,
+            None,
+        );
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory.path().join("plant.rdm");
+        RdWriter2::new(model).write_rdm(Some(destination.clone()), true);
+        let model = RdModell::from(destination);
+        assert_eq!(model.vertex.to_string(), "P4h_N4b_G4b_B4b_T2h_C4b_C4b");
+        let first: Vec<_> = model
+            .vertex
+            .iter::<C4b, C4b>(0)
+            .unwrap()
+            .map(|c| c.data)
+            .collect();
+        let second: Vec<_> = model
+            .vertex
+            .iter::<C4b, C4b>(1)
+            .unwrap()
+            .map(|c| c.data)
+            .collect();
+        assert_eq!(first, [[255, 0, 0, 255], [0, 255, 0, 128], [0, 0, 255, 64]]);
+        assert_eq!(
+            second,
+            [[16, 32, 48, 64], [80, 96, 112, 128], [144, 160, 176, 192]]
+        );
+    }
+}

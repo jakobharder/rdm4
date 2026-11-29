@@ -17,3 +17,6 @@ gltf_validator
 result
 result-*
 
+
+# Local native packages
+/dist/

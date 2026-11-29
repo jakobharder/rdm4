@@ -1,5 +1,11 @@
 # rdm4: rdm ⇄ glTF 2.0 Converter
 
+## macOS ARM64
+
+See [the local macOS build instructions](docs/MACOS.md) for testing and packaging
+a native ARM64 executable. Plants use upstream vertex colors; no separate plant
+converter is needed.
+
 ## Windows prerequisite
 
 On Windows, install the latest
