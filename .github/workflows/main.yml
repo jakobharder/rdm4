@@ -15,8 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           components: rustfmt, clippy
       # make sure all code has been formatted with rustfmt
       - name: check rustfmt
@@ -29,6 +30,7 @@ jobs:
   test:
     name: Test
     strategy:
+      fail-fast: false
       matrix:
         name: [windows, linux, macos]
         include:
@@ -49,7 +51,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
       - name: get glTF Validator (Linux)
         if: runner.os == 'Linux'
         run: curl -L https://github.com/KhronosGroup/glTF-Validator/releases/download/2.0.0-dev.3.10/gltf_validator-2.0.0-dev.3.10-linux64.tar.xz | tar xvfJ -
